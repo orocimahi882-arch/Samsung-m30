@@ -1,1 +1,56 @@
+name: Build kernel M30 (tahap 1, tanpa root)
+on:
+  workflow_dispatch:
+    inputs:
+      defconfig:
+        description: Defconfig
+        type: choice
+        default: m30lte_00_defconfig
+        options: [m30lte_00_defconfig, m30lte_fimcis2_defconfig]
 
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Paket
+        run: sudo apt-get update && sudo apt-get install -y bc bison flex libssl-dev zip
+
+      - name: Source dan toolchain
+        run: |
+          git clone --depth 1 https://github.com/akhil1999/android_kernel_samsung_m30lte kernel
+          git clone --depth 1 -b lineage-19.1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9 gcc
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3 ak3
+
+      - name: Compile
+        working-directory: kernel
+        run: |
+          export ARCH=arm64 ANDROID_MAJOR_VERSION=q
+          export CROSS_COMPILE=$GITHUB_WORKSPACE/gcc/bin/aarch64-linux-android-
+          make ${{ inputs.defconfig }}
+          make -j$(nproc) HOSTCFLAGS=-fcommon Image
+
+      - name: Bungkus zip untuk TWRP
+        run: |
+          rm -rf ak3/.git ak3/.github ak3/README.md
+          cp kernel/arch/arm64/boot/Image ak3/Image
+          cat > ak3/anykernel.sh <<'AK'
+          properties() { '
+          kernel.string=Kernel M30 4.4.177 uji tanpa root
+          do.devicecheck=1
+          do.modules=0
+          do.cleanup=1
+          device.name1=m30lte
+          '; }
+          BLOCK=boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+          . tools/ak3-core.sh;
+          split_boot;
+          flash_boot;
+          AK
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel-m30-tahap1
+          path: ak3/*
